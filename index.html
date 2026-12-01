@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>강착원반 블랙홀</title>
+<style>
+  :root{
+    --bg:#020205; --panel:rgba(14,16,28,.78); --line:rgba(150,170,255,.18);
+    --ink:#e9ecf6; --dim:#9aa3bd; --acc:#ffb35c; --blue:#7cc4ff;
+  }
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family:"Noto Sans KR","Malgun Gothic",system-ui,sans-serif;overflow:hidden}
+  canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;outline:none;touch-action:none}
+  #panel{position:fixed;left:14px;top:14px;width:300px;max-height:calc(100vh - 28px);overflow:auto;
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;
+    backdrop-filter:blur(10px);font-size:13px;line-height:1.5;box-sizing:border-box}
+  #panel.closed .body{display:none}
+  #panel h1{font-size:16px;margin:0;letter-spacing:.02em;display:flex;justify-content:space-between;align-items:center;cursor:pointer}
+  #panel h1 small{color:var(--dim);font-weight:400;font-size:12px}
+  .sec{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+  .sec>b{display:block;font-size:12px;color:var(--acc);margin-bottom:6px;letter-spacing:.04em}
+  label.row{display:grid;grid-template-columns:96px 1fr 64px;gap:8px;align-items:center;margin:4px 0}
+  label.row span.v{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;accent-color:var(--acc)}
+  select,button{font:inherit;color:var(--ink);background:rgba(255,255,255,.06);border:1px solid var(--line);
+    border-radius:8px;padding:5px 8px}
+  button{cursor:pointer}
+  button:hover,select:hover{background:rgba(255,255,255,.12)}
+  .btns{display:flex;flex-wrap:wrap;gap:6px}
+  .chk{display:flex;gap:8px;align-items:center;margin:4px 0}
+  .note{color:var(--dim);font-size:12px}
+  .eq{font-family:"Cambria Math","Times New Roman",serif;font-size:13.5px;color:#dfe6ff;margin:3px 0}
+  #hud{position:fixed;right:14px;bottom:14px;background:var(--panel);border:1px solid var(--line);
+    border-radius:10px;padding:6px 10px;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+  #probe{position:fixed;pointer-events:none;background:rgba(8,10,20,.86);border:1px solid var(--line);
+    border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.55;display:none;min-width:190px;
+    font-variant-numeric:tabular-nums}
+  #probe .k{color:var(--dim)}
+  #legend{position:fixed;right:14px;top:14px;background:var(--panel);border:1px solid var(--line);
+    border-radius:10px;padding:8px 10px;font-size:12px;display:none}
+  #legend .bar{width:230px;height:12px;border-radius:6px;margin:6px 0 2px;
+    background:linear-gradient(90deg,#b8321e,#f08a3c,#f2e2c8,#e9eef8,#8cc4ff,#3a6fe0,#2235a8)}
+  #legend .ticks{display:flex;justify-content:space-between;color:var(--dim)}
+  #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:14px}
+  body.shot #panel,body.shot #hud{display:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="loading">블랙홀을 그리는 중…</div>
+
+<div id="panel">
+  <h1 id="ttl">강착원반 블랙홀 <small>Babylon.js · 접기</small></h1>
+  <div class="body">
+    <div class="sec" style="margin-top:8px;border:0;padding-top:0">
+      <b>보기 방식</b>
+      <select id="mode" style="width:100%">
+        <option value="0">실제 모습 (도플러 + 중력 적색편이)</option>
+        <option value="1">회전 도플러 효과만</option>
+        <option value="2">중력 적색편이만</option>
+        <option value="3">효과 없음 (방출된 그대로)</option>
+        <option value="4">색만 이동 (빔 밝기 효과 끔)</option>
+        <option value="5">진동수 비 g 지도</option>
+      </select>
+      <div class="btns" style="margin-top:8px">
+        <button data-view="85">옆에서 85°</button>
+        <button data-view="80">80°</button>
+        <button data-view="60">60°</button>
+        <button data-view="20">위에서 20°</button>
+      </div>
+    </div>
+
+    <div class="sec"><b>블랙홀</b>
+      <select id="model" style="width:100%">
+        <option value="schw">슈바르츠실트 (회전하지 않음)</option>
+        <option value="kerr">커 (회전하는 블랙홀)</option>
+      </select>
+      <label class="row" id="spinrow" style="display:none">스핀 a/M <input id="spin" type="range" min="-0.998" max="0.998" step="0.001" value="0.9"><span class="v" id="spinv"></span></label>
+      <div class="note" id="bhinfo"></div>
+    </div>
+
+    <div class="sec"><b>원반</b>
+      <label class="row" title="슈바르츠실트(a=0) 원반의 최고 온도. 커 모형은 같은 질량·같은 강착률로 계산하므로 실제 최고 온도는 위 블랙홀 칸에 따로 보인다">기준 온도 <input id="tpk" type="range" min="3.3" max="4.6" step="0.005" value="3.90"><span class="v" id="tpkv"></span></label>
+      <label class="row">바깥 반지름 <input id="rout" type="range" min="6" max="40" step="0.5" value="16"><span class="v" id="routv"></span></label>
+      <label class="row">난류 무늬 <input id="turb" type="range" min="0" max="1" step="0.01" value="0.55"><span class="v" id="turbv"></span></label>
+      <label class="row">회전 속도 <input id="spd" type="range" min="0" max="40" step="0.5" value="8"><span class="v" id="spdv"></span></label>
+      <div class="chk"><input id="limb" type="checkbox" checked><label for="limb">주연 감광 (전자 산란 대기, 1+2.06μ)</label></div>
+      <div class="btns"><button id="pause">⏸ 멈춤</button></div>
+    </div>
+
+    <div class="sec"><b>화면</b>
+      <label class="row">노출 <input id="expo" type="range" min="-4" max="3" step="0.05" value="-0.8"><span class="v" id="expov"></span></label>
+      <label class="row">번짐 빛 <input id="bloom" type="range" min="0" max="1" step="0.01" value="0.25"><span class="v" id="bloomv"></span></label>
+      <label class="row">시야각 <input id="fov" type="range" min="15" max="75" step="1" value="40"><span class="v" id="fovv"></span></label>
+      <div class="chk"><input id="sky" type="checkbox" checked><label for="sky">배경 별 (중력 렌즈로 휨)</label></div>
+      <label class="row">해상도
+        <select id="qual" style="grid-column:2/4">
+          <option value="auto">자동 (4K 목표, 느리면 낮춤)</option>
+          <option value="4k">4K 고정</option>
+          <option value="half">가볍게 (4K의 절반)</option>
+        </select><span></span></label>
+      <div class="btns" style="margin-top:6px">
+        <button id="cap">🖼 4K PNG 저장 (3840×2160)</button>
+      </div>
+    </div>
+
+    <div class="sec"><b>계산 방법</b>
+      <div class="note">화소마다 빛을 카메라에서 거꾸로 쏘아 슈바르츠실트 시공간의 빛 경로(측지선)를 4차 룽게–쿠타로 따라간다. 단위는 r<sub>s</sub>=1, c=1.</div>
+      <div class="eq">ẍ = −(3/2) h² x / r⁵,&nbsp; h = |x × ẋ|</div>
+      <div class="note">원반은 ISCO(r = 3 r<sub>s</sub>)부터 시작하는 얇은 Novikov–Thorne 원반이고, 기체는 케플러 각속도 Ω = √(M/r³)로 돈다.</div>
+      <div class="note"><b style="color:#7cc4ff">커 모형</b>: Kerr–Schild 데카르트 좌표에서 해밀턴 방정식 dx<sup>i</sup>/dλ = ∂H/∂k<sub>i</sub>, dk<sub>i</sub>/dλ = −∂H/∂x<sup>i</sup>, H = ½(η<sup>μν</sup>k<sub>μ</sub>k<sub>ν</sub> − f (l·k)²) 를 RK4 로 적분한다(미분은 해석식). 기체는 Ω = √M/(r<sup>3/2</sup> + a√M) 로 돌고, ISCO 는 스핀에 따라 달라지며, 온도는 Page–Thorne 적분을 수치로 계산한다. 도플러와 중력을 나눌 때는 ZAMO(국소 비회전 관측자) 기준: g = [α/(1−ωλ)] × δ.</div>
+      <div class="eq">g = ν<sub>관측</sub>/ν<sub>방출</sub> = √(1−1.5/r) ⁄ [ √(1−1/r<sub>cam</sub>) (1 − Ωλ) ]</div>
+      <div class="note">λ = L<sub>z</sub>/E 는 그 광자의 각운동량(경로 내내 보존). g = (중력 몫 √(1−1/r)/√(1−1/r<sub>cam</sub>)) × (운동 도플러 δ = 1/[γ(1−Ωλ)]).</div>
+      <div class="eq">I<sub>ν,관측</sub> = g³ I<sub>ν,방출</sub>(ν/g) = B<sub>ν</sub>(ν, gT)</div>
+      <div class="note">흑체 원반은 관측자에게 온도 gT 의 흑체로 보인다. 그 스펙트럼을 CIE 1931 등색 함수로 적분해 색과 밝기를 한꺼번에 얻으므로 다가오는 쪽의 푸른 빛과 밝아짐(빔 효과)이 따로 꾸미지 않아도 저절로 나온다. 마우스를 원반에 올리면 그 점의 값이 보인다.</div>
+    </div>
+  </div>
+</div>
+
+<div id="legend"><div>진동수 비 g (관측/방출)</div><div class="bar"></div>
+  <div class="ticks"><span>0.3</span><span>0.65</span><span>1</span><span>1.35</span><span>1.7</span></div>
+  <div class="note">빨강 = 적색편이, 파랑 = 청색편이, 등고선 0.1 간격</div></div>
+<div id="probe"></div>
+<div id="hud"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/babylonjs@7.54.0/babylon.js"></script>
+<script>
+"use strict";
+const Q = new URLSearchParams(location.search);
+if (Q.has("shot")) document.body.classList.add("shot");
+const $ = id => document.getElementById(id);
+
+// ───────────────────────── 흑체 색 표 (CIE 1931, Wyman–Sloan–Shirley 다엽 근사) ─────────────────────────
+const LUT_N = 2048, LT0 = Math.log(400), LT1 = Math.log(250000);
+function lobe(l, m, s1, s2){ const t = (l - m) / (l < m ? s1 : s2); return Math.exp(-0.5 * t * t); }
+function cmf(l){
+  return [
+    1.056*lobe(l,599.8,37.9,31.0) + 0.362*lobe(l,442.0,16.0,26.7) - 0.065*lobe(l,501.1,20.4,26.2),
+    0.821*lobe(l,568.8,46.9,40.5) + 0.286*lobe(l,530.9,16.3,31.1),
+    1.217*lobe(l,437.0,11.8,36.0) + 0.681*lobe(l,459.0,26.0,13.8)];
+}
+const CMF = []; for (let l = 360; l <= 830; l += 1) CMF.push([l, cmf(l)]);
+function bbXYZ(T){               // ∫ B_λ(T) x̄,ȳ,z̄ dλ  (상대 단위, 절대 비례 유지)
+  let X = 0, Y = 0, Z = 0;
+  for (const [l, c] of CMF){
+    const lm = l * 1e-9;
+    const B = 1 / (lm**5 * (Math.exp(0.014388 / (lm * T)) - 1));
+    X += B * c[0]; Y += B * c[1]; Z += B * c[2];
+  }
+  return [X, Y, Z];
+}
+function xyz2rgb([X, Y, Z]){     // 선형 sRGB (D65)
+  let r =  3.2406*X - 1.5372*Y - 0.4986*Z;
+  let g = -0.9689*X + 1.8758*Y + 0.0415*Z;
+  let b =  0.0557*X - 0.2040*Y + 1.0570*Z;
+  const m = Math.min(r, g, b);
+  if (m < 0){ const w = Y; const k = w / (w - m); r = w + (r - w)*k; g = w + (g - w)*k; b = w + (b - w)*k; } // 휘도 유지하며 색역 안으로
+  return [Math.max(r,0), Math.max(g,0), Math.max(b,0)];
+}
+const NORM = bbXYZ(6500)[1];
+const lutData = new Float32Array(LUT_N * 4);
+for (let i = 0; i < LUT_N; i++){
+  const T = Math.exp(LT0 + (LT1 - LT0) * i / (LUT_N - 1));
+  const xyz = bbXYZ(T).map(v => v / NORM);
+  const rgb = xyz2rgb(xyz);
+  lutData.set([rgb[0], rgb[1], rgb[2], xyz[1]], i * 4);
+}
+function lumAt(T){ return bbXYZ(T)[1] / NORM; }
+
+// ───────────────────────── 원반 물리 (M = 0.5, r_s = 1) ─────────────────────────
+const MASS = 0.5;
+const LOOPMAX = +(Q.get("loop") ?? 2400);
+function ntFluxSchw(r){          // 슈바르츠실트 Page–Thorne 해석식 (검사용)
+  if (r <= 3) return 0;
+  const a = Math.sqrt(r), b = Math.sqrt(1.5), c = Math.sqrt(3);
+  const br = 1 - Math.sqrt(3 / r) + 0.5 * Math.sqrt(1.5 / r) * Math.log(((a + b) * (c - b)) / ((a - b) * (c + b)));
+  return Math.max(br, 0) / (r * r * r * (1 - 1.5 / r));
+}
+// 커 적도 원궤도 (a 는 차원 있는 스핀, 원반은 L_z > 0 쪽으로 돈다 → a < 0 이면 역행 원반)
+function kerrCirc(r, a){
+  const sM = Math.sqrt(MASS), r12 = Math.sqrt(r), r32 = r * r12;
+  const den = Math.pow(r, 0.75) * Math.sqrt(r32 - 3 * MASS * r12 + 2 * a * sM);
+  return { E: (r32 - 2 * MASS * r12 + a * sM) / den,
+           L: sM * (r * r - 2 * a * sM * r12 + a * a) / den,
+           Om: sM / (r32 + a * sM),
+           ut: (r32 + a * sM) / den };
+}
+function iscoOf(as){             // as = a/M (부호 있음)
+  const z1 = 1 + Math.cbrt(1 - as * as) * (Math.cbrt(1 + as) + Math.cbrt(1 - as));
+  const z2 = Math.sqrt(3 * as * as + z1 * z1);
+  return MASS * (3 + z2 - Math.sign(as) * Math.sqrt((3 - z1) * (3 + z1 + 2 * z2)));
+}
+const TP_N = 1024, TP_RMAX = 64;
+let FM0 = 0;                     // a = 0 일 때 F 최댓값: 모든 스핀을 같은 질량·같은 강착률로 비교하는 기준
+// Page–Thorne: F ∝ −Ω′/(E−ΩL)² · (1/r) ∫_{ISCO}^{r} (E−ΩL) L′ dr  →  T/T_max = (F/F_max)^{1/4}
+function buildProfile(as){
+  const a = as * MASS, ri = iscoOf(as), rh = MASS + Math.sqrt(MASS * MASS - a * a);
+  const N = 24000, Fs = new Float64Array(N + 1);
+  let I = 0, pr = 0, pig = 0, Fm = 0, rp = 0;
+  for (let i = 0; i <= N; i++){
+    const u = i / N, r = ri + (TP_RMAX - ri) * u * u, h = 1e-6 * r;
+    const c = kerrCirc(r, a), cp = kerrCirc(r + h, a), cm = kerrCirc(r - h, a);
+    const dL = (cp.L - cm.L) / (2 * h), dOm = (cp.Om - cm.Om) / (2 * h);
+    const e = c.E - c.Om * c.L, ig = e * dL;
+    if (i > 0) I += 0.5 * (ig + pig) * (r - pr);
+    pr = r; pig = ig;
+    const F = i === 0 ? 0 : Math.max(0, -dOm / (e * e) / r * I);
+    Fs[i] = F;
+    if (F > Fm){ Fm = F; rp = r; }
+  }
+  if (as === 0) FM0 = Fm;
+  const ref = FM0 || Fm;
+  const tab = new Float32Array(TP_N * 4);
+  for (let j = 0; j < TP_N; j++){
+    const x = j / (TP_N - 1) * N, i0 = Math.min(Math.floor(x), N - 1), t = x - i0;
+    const F = Fs[i0] + (Fs[i0 + 1] - Fs[i0]) * t;
+    tab[j * 4] = Math.pow(F / ref, 0.25);
+  }
+  return { as, a, ri, rh, tab, rp, Fm, tmax: Math.pow(Fm / ref, 0.25) };
+}
+function tRelJS(P, r){
+  if (r <= P.ri) return 0;
+  const x = Math.sqrt(Math.min(1, (r - P.ri) / (TP_RMAX - P.ri))) * (TP_N - 1), i = Math.min(Math.floor(x), TP_N - 2), t = x - i;
+  return P.tab[i * 4] + (P.tab[(i + 1) * 4] - P.tab[i * 4]) * t;
+}
+// 원반 한 점의 진동수 비 (camF = √(1 − f_cam), 정지 카메라). 셰이더 shadeDisk 와 같은 식
+function diskPhys(P, rr, lam, muRaw, camF){
+  const a = P.a, c = kerrCirc(rr, a);
+  const ginf = 1 / (c.ut * (1 - c.Om * lam));
+  const Dl = rr * rr - 2 * MASS * rr + a * a, Ab = (rr * rr + a * a) ** 2 - a * a * Dl;
+  const alpha = Math.sqrt(rr * rr * Dl / Ab), w = 2 * MASS * a * rr / Ab;
+  const vphi = (c.Om - w) * Math.sqrt(Ab) / rr / alpha;           // ZAMO 가 재는 기체 속력
+  const Gz = alpha / (1 - w * lam);
+  return { g: ginf / camF, D: ginf / Gz, G: Gz / camF, beta: vphi, T: S.tpk * tRelJS(P, rr), mu: Math.min(1, muRaw * ginf) };
+}
+let PROF = buildProfile(0);     // FM0 도 여기서 정해진다
+
+// ───────────────────────── 셰이더 ─────────────────────────
+BABYLON.Effect.ShadersStore.bhVertexShader = `
+precision highp float;
+attribute vec3 position;
+void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+BABYLON.Effect.ShadersStore.bhFragmentShader = `
+precision highp float;
+uniform vec2 uRes; uniform vec2 uJit;
+uniform vec3 uCam; uniform vec3 uRight; uniform vec3 uUp; uniform vec3 uFwd;
+uniform float uTanH; uniform float uTime; uniform float uRout; uniform float uTpk;
+uniform float uExpo; uniform float uMode; uniform float uStep; uniform float uMaxSteps; uniform float uEsc;
+uniform float uTurb; uniform float uLimb; uniform float uSky;
+uniform float uA; uniform float uRisco; uniform float uRH;
+uniform sampler2D uLut; uniform sampler2D uNoise; uniform sampler2D uTprof;
+const float TP_N = ${TP_N}.0;
+const float TP_RMAX = ${TP_RMAX}.0;
+const float MASS = 0.5;
+const float LUT_N = ${LUT_N}.0;
+const float LT0 = ${LT0.toFixed(8)};
+const float LT1 = ${LT1.toFixed(8)};
+
+vec4 bbRaw(float T){
+  float x = clamp((log(max(T,1.0)) - LT0) / (LT1 - LT0), 0.0, 1.0) * (LUT_N - 1.0);
+  float i = floor(x); float f = x - i;
+  vec4 a = texture2D(uLut, vec2((i + 0.5) / LUT_N, 0.5));
+  vec4 b = texture2D(uLut, vec2((min(i + 1.0, LUT_N - 1.0) + 0.5) / LUT_N, 0.5));
+  return mix(a, b, f) * step(${Math.exp(LT0).toFixed(1)}, T);
+}
+float tRel(float r){                               // Page–Thorne 온도 분포 T/T_max (JS 에서 계산한 표)
+  if (r <= uRisco) return 0.0;
+  float x = sqrt(clamp((r - uRisco) / (TP_RMAX - uRisco), 0.0, 1.0)) * (TP_N - 1.0);
+  float i = floor(x); float f = x - i;
+  float a = texture2D(uTprof, vec2((i + 0.5) / TP_N, 0.5)).r;
+  float b = texture2D(uTprof, vec2((min(i + 1.0, TP_N - 1.0) + 0.5) / TP_N, 0.5)).r;
+  return mix(a, b, f);
+}
+float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise(vec3 x){
+  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ s += a * vnoise(p); p = p * 2.03 + vec3(1.7, 9.2, 3.1); a *= 0.5; } return s; }
+
+// 공전하는 기체에 붙어 함께 도는 무늬 (차등 회전: 반지름마다 Ω(r) 로 다르게 돈다)
+// 잡음은 JS 에서 미리 만든 반복 텍스처(가로·세로 주기 1)에서 읽는다 — 컴파일과 4K 렌더를 가볍게
+vec2 swirlUV(float r, float phi, float age){
+  float Om = sqrt(MASS) / (r * sqrt(r) + uA * sqrt(MASS));
+  float ph = phi + Om * age;                       // 기체는 φ 가 줄어드는 방향으로 돈다 (L_y > 0)
+  return vec2(ph / 6.2831853, log(r));
+}
+float turbAt(float r, float phi){
+  const float P = 90.0;
+  float t1 = mod(uTime, P); float t2 = mod(uTime + 0.5 * P, P);
+  float w = 1.0 - abs(2.0 * t1 / P - 1.0);
+  vec2 a = swirlUV(r, phi, t1), b = swirlUV(r, phi, t2);
+  float na = texture2D(uNoise, vec2(a.x * 2.0, a.y * 3.2)).r + 0.55 * (texture2D(uNoise, vec2(a.x * 6.0, a.y * 11.0 + 0.37)).g - 0.5);
+  float nb = texture2D(uNoise, vec2(b.x * 2.0, b.y * 3.2 + 0.5)).b + 0.55 * (texture2D(uNoise, vec2(b.x * 6.0, b.y * 11.0 + 0.71)).a - 0.5);
+  return w * na + (1.0 - w) * nb;
+}
+
+vec3 gmap(float g){
+  float t = clamp((g - 1.0) / 0.7, -1.0, 1.0);
+  vec3 red = vec3(0.72, 0.20, 0.12), org = vec3(0.94, 0.54, 0.24), wht = vec3(0.92, 0.92, 0.95);
+  vec3 sky = vec3(0.55, 0.77, 1.0), blu = vec3(0.13, 0.21, 0.66);
+  vec3 c = t < 0.0 ? (t < -0.5 ? mix(red, org, (t + 1.0) * 2.0) : mix(org, wht, (t + 0.5) * 2.0))
+                   : (t < 0.5 ? mix(wht, sky, t * 2.0) : mix(sky, blu, (t - 0.5) * 2.0));
+  float lines = smoothstep(0.035, 0.0, abs(fract(g * 10.0 + 0.5) - 0.5));
+  return c * (1.0 - 0.55 * lines) * 0.9;
+}
+
+vec3 sky(vec3 d){
+  if (uSky < 0.5) return vec3(0.0);
+  vec3 c = vec3(0.0);
+  for (int l = 0; l < 3; l++){
+    float sc = l == 0 ? 38.0 : (l == 1 ? 90.0 : 210.0);
+    vec3 q = d * sc; vec3 id = floor(q); vec3 fq = fract(q) - 0.5;
+    float h = hash(id + float(l) * 17.0);
+    float th = l == 0 ? 0.965 : (l == 1 ? 0.93 : 0.9);
+    if (h > th){
+      vec3 off = vec3(hash(id + 1.3), hash(id + 2.7), hash(id + 5.1)) - 0.5;
+      vec3 dd = fq - off * 0.6;
+      float s = exp(-dot(dd, dd) * (l == 0 ? 260.0 : 380.0));
+      float Ts = 2800.0 + 12000.0 * pow(hash(id + 9.9), 2.0);
+      vec4 bc = bbRaw(Ts);
+      float mag = (l == 0 ? 2.2 : (l == 1 ? 0.9 : 0.45)) * pow((h - th) / (1.0 - th), 1.5);
+      c += bc.rgb / max(bc.a, 1e-6) * s * mag;
+    }
+  }
+  vec3 nG = normalize(vec3(0.25, 0.92, -0.3));
+  float band = exp(-pow(dot(d, nG), 2.0) * 22.0);
+  float neb = fbm(d * 5.0 + 4.0);
+  c += band * (0.010 + 0.035 * neb * neb) * vec3(0.75, 0.80, 1.0);
+  return c;
+}
+
+// 커 적도 원궤도 기체 (a = 0 이면 슈바르츠실트와 같다). muRaw = 수직 운동량/E, cf = √(1 − f_cam)
+vec4 shadeDisk(float rr, float phi, float lam, float muRaw, float cf){
+  float a = uA, sM = sqrt(MASS), r32 = rr * sqrt(rr);
+  float Om = sM / (r32 + a * sM);
+  float ut = (r32 + a * sM) / (pow(rr, 0.75) * sqrt(r32 - 3.0 * MASS * sqrt(rr) + 2.0 * a * sM));
+  float ginf = 1.0 / (ut * (1.0 - Om * lam));                   // 무한히 먼 정지 관측자 기준
+  float Dl = rr * rr - 2.0 * MASS * rr + a * a;
+  float Ab = (rr * rr + a * a) * (rr * rr + a * a) - a * a * Dl;
+  float alpha = sqrt(rr * rr * Dl / Ab), w = 2.0 * MASS * a * rr / Ab;
+  float Gz = alpha / (1.0 - w * lam);                           // 중력(+끌림) 몫, ZAMO 기준
+  float Gg = Gz / cf;
+  float Dk = ginf / Gz;                                         // 운동 도플러 δ (ZAMO 에 대한 기체 운동)
+  float gF = ginf / cf;
+  float T = uTpk * tRel(rr);
+  float tn = turbAt(rr, phi);
+  T *= 1.0 + uTurb * 0.55 * (tn - 0.5);
+  float dens = 1.0 + uTurb * 1.6 * (tn - 0.5);
+  float g = uMode < 0.5 ? gF : (uMode < 1.5 ? Dk : (uMode < 2.5 ? Gg : (uMode < 3.5 ? 1.0 : gF)));
+  float mu = clamp(muRaw * ginf, 0.0, 1.0);
+  float limb = mix(1.0, (1.0 + 2.06 * mu) * 0.42131, uLimb);
+  vec3 c;
+  if (uMode > 4.5){
+    c = gmap(gF);
+  } else if (uMode > 3.5){
+    vec4 o = bbRaw(g * T); vec4 e = bbRaw(T);
+    c = o.rgb / max(o.a, 1e-20) * e.a * limb * max(dens, 0.05) * uExpo;
+  } else {
+    c = bbRaw(g * T).rgb * limb * max(dens, 0.05) * uExpo;
+  }
+  float alphaE = smoothstep(uRout * 1.12, uRout * 0.88, rr);
+  return vec4(c, alphaE);
+}
+
+#ifdef KERR
+vec3 toKS(vec3 v){ return vec3(v.x, -v.z, v.y); }     // 화면(y 위) → Kerr–Schild (Z = 자전축), 회전 방향 보존
+vec3 fromKS(vec3 v){ return vec3(v.x, v.z, -v.y); }
+float ksR(vec3 X, float a2){ float w = dot(X, X) - a2; return sqrt(0.5 * (w + sqrt(w * w + 4.0 * a2 * X.z * X.z))); }
+// 해밀턴 방정식 우변 (Kerr–Schild, g^{μν} = η^{μν} − f l^μ l^ν, H = ½(η k k − f P²)). kt = k_t (보존)
+void ksRHS(vec3 X, vec3 K, float aT, float kt, out vec3 dX, out vec3 dK){
+  float a2 = aT * aT;
+  float r = ksR(X, a2); float r2 = r * r;
+  float A = r2 + a2;
+  float Qd = r2 * r2 + a2 * X.z * X.z;
+  float f = 2.0 * MASS * r2 * r / Qd;
+  vec3 l = vec3((r * X.x + aT * X.y) / A, (r * X.y - aT * X.x) / A, X.z / r);
+  float P = -kt + dot(l, K);
+  dX = K - f * P * l;
+  vec3 ri = r * (X * r2 + vec3(0.0, 0.0, a2 * X.z)) / Qd;                       // ∂r/∂x^i
+  vec3 df = 2.0 * MASS * r2 * (ri * (3.0 * a2 * X.z * X.z - r2 * r2) - vec3(0.0, 0.0, 2.0 * a2 * X.z * r)) / (Qd * Qd);
+  vec3 dlx = (ri * X.x + vec3(r, aT, 0.0)) / A - l.x * 2.0 * r * ri / A;
+  vec3 dly = (ri * X.y + vec3(-aT, r, 0.0)) / A - l.y * 2.0 * r * ri / A;
+  vec3 dlz = vec3(0.0, 0.0, 1.0) / r - X.z * ri / r2;
+  vec3 dP = K.x * dlx + K.y * dly + K.z * dlz;
+  dK = 0.5 * df * P * P + f * P * dP;
+}
+float gdot(vec4 A, vec4 B, float f, vec3 l){
+  float la = A.x + dot(l, A.yzw), lb = B.x + dot(l, B.yzw);
+  return -A.x * B.x + dot(A.yzw, B.yzw) + f * la * lb;
+}
+#endif
+
+void main(){
+  vec2 p = ((gl_FragCoord.xy + uJit) / uRes) * 2.0 - 1.0;
+  p.x *= uRes.x / uRes.y;
+  float hitR1 = -1.0, hitP1 = 0.0, hitM1 = 0.0, hitR2 = -1.0, hitP2 = 0.0, hitM2 = 0.0;
+  float fate = 0.0;                     // 0: 도는 중(검정), 1: 지평선, 2: 하늘
+  float rEdge = uRout * 1.12;
+  float lam = 0.0, cf = 1.0; vec3 outDir = vec3(0.0, 0.0, 1.0);
+#ifdef KERR
+  // 시간을 거꾸로 따라가는 것은 스핀이 −a 인 커 시공간에서 빛을 앞으로 보내는 것과 같다 (들어가는 쪽 지평선을 매끄럽게 지난다)
+  float aT = -uA, a2 = aT * aT;
+  vec3 X = toKS(uCam);
+  float rc = ksR(X, a2);
+  float Ac = rc * rc + a2;
+  float fcam = 2.0 * MASS * rc * rc * rc / (rc * rc * rc * rc + a2 * X.z * X.z);
+  vec3 lc = vec3((rc * X.x + aT * X.y) / Ac, (rc * X.y - aT * X.x) / Ac, X.z / rc);
+  cf = sqrt(1.0 - fcam);
+  vec4 u = vec4(1.0 / cf, 0.0, 0.0, 0.0);                         // 정지 관측자
+  vec4 ef = vec4(0.0, toKS(uFwd));   ef += gdot(ef, u, fcam, lc) * u; ef /= sqrt(gdot(ef, ef, fcam, lc));
+  vec4 eu = vec4(0.0, toKS(uUp));    eu += gdot(eu, u, fcam, lc) * u; eu -= gdot(eu, ef, fcam, lc) * ef; eu /= sqrt(gdot(eu, eu, fcam, lc));
+  vec4 er = vec4(0.0, toKS(uRight)); er += gdot(er, u, fcam, lc) * u; er -= gdot(er, ef, fcam, lc) * ef; er -= gdot(er, eu, fcam, lc) * eu; er /= sqrt(gdot(er, er, fcam, lc));
+  vec3 nl = normalize(vec3(p.x * uTanH, p.y * uTanH, 1.0));
+  vec4 ku = u + nl.z * ef + nl.x * er + nl.y * eu;              // 시선 방향으로 나아가는 광자 (국소 에너지 1)
+  float lk = ku.x + dot(lc, ku.yzw);
+  float kt = -ku.x + fcam * lk;
+  vec3 K = ku.yzw + fcam * lk * lc;
+  float E = -kt;
+  lam = -(X.x * K.y - X.y * K.x) / E;                           // 실제(시간 순방향) 광자의 L_z/E
+  vec3 dX = vec3(0.0, 0.0, 1.0);
+  for (int i = 0; i < ${LOOPMAX}; i++){
+    if (float(i) >= uMaxSteps) break;
+    float r = ksR(X, a2);
+    if (r < uRH * 0.995){ fate = 1.0; break; }
+    if (r > uEsc && dot(X, dX) > 0.0){ fate = 2.0; break; }
+    float dt = uStep * clamp(0.05 * r, 0.002, 4.0) * mix(0.3, 1.0, clamp((r - uRH) / (2.0 * uRH), 0.0, 1.0));
+    vec3 X0 = X, K0 = K;
+    // RK4 네 단계를 반복문 하나로 (셰이더 크기를 줄여 컴파일을 빠르게)
+    vec3 Xs = X, Ks = K, sx = vec3(0.0), sk = vec3(0.0);
+    for (int st = 0; st < 4; st++){
+      vec3 ddx, ddk; ksRHS(Xs, Ks, aT, kt, ddx, ddk);
+      if (st == 0) dX = ddx;
+      float wgt = (st == 0 || st == 3) ? 1.0 : 2.0;
+      sx += wgt * ddx; sk += wgt * ddk;
+      float hh = st < 2 ? 0.5 * dt : dt;
+      Xs = X + hh * ddx; Ks = K + hh * ddk;
+    }
+    X += dt / 6.0 * sx;
+    K += dt / 6.0 * sk;
+    if (X0.z * X.z < 0.0){
+      float s = X0.z / (X0.z - X.z);
+      vec3 xc = mix(X0, X, s);
+      float rr = sqrt(max(dot(xc.xy, xc.xy) - a2, 0.0));          // 적도면의 Boyer–Lindquist 반지름
+      if (rr > uRisco && rr < rEdge){
+        float ph = atan(-xc.y, xc.x);
+        float mr = abs(mix(K0.z, K.z, s)) / E;                    // 수직 운동량 / E
+        if (hitR1 < 0.0){ hitR1 = rr; hitP1 = ph; hitM1 = mr; if (rr < uRout * 0.88) break; }
+        else { hitR2 = rr; hitP2 = ph; hitM2 = mr; break; }
+      }
+    }
+  }
+  outDir = fromKS(normalize(dX));
+#else
+  vec3 n = normalize(uFwd + uTanH * (p.x * uRight + p.y * uUp));   // 정지 관측자 국소 좌표의 방향
+  float rc = length(uCam); vec3 er = uCam / rc; float fc = 1.0 - 1.0 / rc;
+  float nr = dot(n, er); vec3 nt = n - nr * er;
+  vec3 x = uCam;
+  vec3 v = nr * sqrt(fc) * er + nt;                                 // 국소 각도 → 좌표 각도 (tanα_c = tanα_l / √f)
+  vec3 hv = cross(x, v); float h2 = dot(hv, hv);
+  float b = rc * length(nt) / sqrt(fc);                             // 충격 매개변수 b = L/E
+  lam = h2 > 1e-14 ? -b * hv.y / sqrt(h2) : 0.0;                    // 광자의 L_y/E (시간 순방향 광자는 -v)
+  cf = sqrt(fc);
+  for (int i = 0; i < ${LOOPMAX}; i++){
+    if (float(i) >= uMaxSteps) break;
+    float r = length(x);
+    if (r < 1.0005){ fate = 1.0; break; }
+    if (r > uEsc && dot(x, v) > 0.0){ fate = 2.0; break; }
+    float dt = uStep * clamp(0.055 * r, 0.004, 4.0);
+    vec3 x0 = x;
+    vec3 k1v = -1.5 * h2 * x / pow(r, 5.0);
+    vec3 x2 = x + 0.5 * dt * v;     vec3 v2 = v + 0.5 * dt * k1v; vec3 k2v = -1.5 * h2 * x2 / pow(length(x2), 5.0);
+    vec3 x3 = x + 0.5 * dt * v2;    vec3 v3 = v + 0.5 * dt * k2v; vec3 k3v = -1.5 * h2 * x3 / pow(length(x3), 5.0);
+    vec3 x4 = x + dt * v3;          vec3 v4 = v + dt * k3v;        vec3 k4v = -1.5 * h2 * x4 / pow(length(x4), 5.0);
+    x += dt / 6.0 * (v + 2.0 * v2 + 2.0 * v3 + v4);
+    v += dt / 6.0 * (k1v + 2.0 * k2v + 2.0 * k3v + k4v);
+    if (x0.y * x.y < 0.0){
+      vec3 xc = mix(x0, x, x0.y / (x0.y - x.y));
+      float rr = length(xc);
+      if (rr > uRisco && rr < rEdge){
+        float ph = atan(xc.z, xc.x);
+        float mr = sqrt(max(b * b - lam * lam, 0.0)) / rr;
+        if (hitR1 < 0.0){ hitR1 = rr; hitP1 = ph; hitM1 = mr; if (rr < uRout * 0.88) break; }
+        else { hitR2 = rr; hitP2 = ph; hitM2 = mr; break; }
+      }
+    }
+  }
+  outDir = normalize(v);
+#endif
+  vec3 col = vec3(0.0);
+  float trans = 1.0;
+  if (hitR1 > 0.0){ vec4 d = shadeDisk(hitR1, hitP1, lam, hitM1, cf); col += d.rgb * d.a; trans *= 1.0 - d.a; }
+  if (hitR2 > 0.0){ vec4 d = shadeDisk(hitR2, hitP2, lam, hitM2, cf); col += trans * d.rgb * d.a; trans *= 1.0 - d.a; }
+  if (fate > 1.5 && trans > 0.0) col += trans * sky(outDir);
+  gl_FragColor = vec4(min(col, vec3(60000.0)), 1.0);
+}`;
+
+// ───────────────────────── 장면 ─────────────────────────
+const canvas = $("c");
+let engine;
+try {
+  engine = new BABYLON.Engine(canvas, false, { preserveDrawingBuffer: true, stencil: false, antialias: false }, false);
+} catch (e){ $("loading").textContent = "WebGL2 를 쓸 수 없는 브라우저입니다."; throw e; }
+if (engine.webGLVersion < 2){ $("loading").textContent = "WebGL2 가 필요합니다 (Chrome·Edge 최신판)."; }
+if (engine.getCaps().parallelShaderCompile) engine.getCaps().parallelShaderCompile = undefined;   // 컴파일을 기다렸다 그린다
+const scene = new BABYLON.Scene(engine);
+scene.clearColor = new BABYLON.Color4(0, 0, 0, 1);
+scene.skipPointerMovePicking = true;
+
+const DEG = Math.PI / 180;
+const cam = new BABYLON.ArcRotateCamera("cam", -Math.PI / 2, 80 * DEG, 32, BABYLON.Vector3.Zero(), scene);
+cam.lowerRadiusLimit = 5; cam.upperRadiusLimit = 160;
+cam.lowerBetaLimit = 0.02; cam.upperBetaLimit = Math.PI - 0.02;
+cam.wheelDeltaPercentage = 0.01; cam.angularSensibilityX = 2500; cam.angularSensibilityY = 2500;
+cam.inertia = 0.85; cam.panningSensibility = 0;
+cam.minZ = 0.1;
+cam.attachControl(canvas, true);
+if (Q.has("cam")){ const [a, bb, r] = Q.get("cam").split(",").map(Number); cam.alpha = a * DEG; cam.beta = bb * DEG; cam.radius = r; }
+
+const lut = new BABYLON.RawTexture(lutData, LUT_N, 1, BABYLON.Constants.TEXTUREFORMAT_RGBA, scene, false, false,
+  BABYLON.Constants.TEXTURE_NEAREST_SAMPLINGMODE, BABYLON.Constants.TEXTURETYPE_FLOAT);
+lut.wrapU = lut.wrapV = BABYLON.Texture.CLAMP_ADDRESSMODE;
+
+// 가로·세로로 반복되는 fbm 값 잡음 4장 (RGBA 각 채널이 서로 다른 무늬)
+function makeNoise(){
+  const N = 512, data = new Uint8Array(N * N * 4);
+  let seed = 12345; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  const sm = t => t * t * (3 - 2 * t);
+  const field = new Float32Array(N * N);
+  for (let ch = 0; ch < 4; ch++){
+    field.fill(0); let amp = 0.5, tot = 0;
+    for (let o = 0; o < 6; o++){
+      const P = 4 << o, g = new Float32Array(P * P);
+      for (let i = 0; i < g.length; i++) g[i] = rnd();
+      for (let y = 0; y < N; y++){
+        const fy = y / N * P, iy = Math.floor(fy), ty = sm(fy - iy), y0 = iy % P, y1 = (iy + 1) % P;
+        for (let x = 0; x < N; x++){
+          const fx = x / N * P, ix = Math.floor(fx), tx = sm(fx - ix), x0 = ix % P, x1 = (ix + 1) % P;
+          const a = g[y0*P+x0] + (g[y0*P+x1] - g[y0*P+x0]) * tx, b = g[y1*P+x0] + (g[y1*P+x1] - g[y1*P+x0]) * tx;
+          field[y*N+x] += amp * (a + (b - a) * ty);
+        }
+      }
+      tot += amp; amp *= 0.5;
+    }
+    let mn = 1e9, mx = -1e9; for (const v of field){ mn = Math.min(mn, v); mx = Math.max(mx, v); }
+    for (let i = 0; i < N * N; i++){
+      const v = (field[i] - mn) / (mx - mn);                          // 0..1 로 늘려 대비를 확보
+      data[i * 4 + ch] = Math.round(255 * Math.min(1, Math.max(0, 0.5 + (v - 0.5) * 1.25)));
+    }
+  }
+  const t = new BABYLON.RawTexture(data, N, N, BABYLON.Constants.TEXTUREFORMAT_RGBA, scene, false, false,
+    BABYLON.Constants.TEXTURE_BILINEAR_SAMPLINGMODE, BABYLON.Constants.TEXTURETYPE_UNSIGNED_BYTE);
+  t.wrapU = t.wrapV = BABYLON.Texture.WRAP_ADDRESSMODE;
+  return t;
+}
+
+const noiseTex = makeNoise();
+const profTex = new BABYLON.RawTexture(PROF.tab, TP_N, 1, BABYLON.Constants.TEXTUREFORMAT_RGBA, scene, false, false,
+  BABYLON.Constants.TEXTURE_NEAREST_SAMPLINGMODE, BABYLON.Constants.TEXTURETYPE_FLOAT);
+profTex.wrapU = profTex.wrapV = BABYLON.Texture.CLAMP_ADDRESSMODE;
+function makeMat(kerr){
+  const m = new BABYLON.ShaderMaterial(kerr ? "bhK" : "bhS", scene, { vertex: "bh", fragment: "bh" }, {
+    attributes: ["position"],
+    uniforms: ["uRes","uJit","uCam","uRight","uUp","uFwd","uTanH","uTime","uRout","uTpk","uExpo","uMode",
+               "uStep","uMaxSteps","uEsc","uTurb","uLimb","uSky","uA","uRisco","uRH"],
+    samplers: ["uLut", "uNoise", "uTprof"],
+    defines: kerr ? ["#define KERR"] : []
+  });
+  m.backFaceCulling = false; m.disableDepthWrite = true;
+  m.setTexture("uLut", lut); m.setTexture("uNoise", noiseTex); m.setTexture("uTprof", profTex);
+  return m;
+}
+const matS = makeMat(false);
+let matK = null;
+let mat = matS;
+const quad = BABYLON.MeshBuilder.CreatePlane("q", { size: 2 }, scene);
+quad.material = mat; quad.alwaysSelectAsActiveMesh = true; quad.isPickable = false;
+
+const pipe = new BABYLON.DefaultRenderingPipeline("pp", true, scene, [cam]);
+pipe.fxaaEnabled = false;
+pipe.bloomEnabled = true; pipe.bloomThreshold = 0.85; pipe.bloomKernel = 96; pipe.bloomScale = 0.5;
+pipe.imageProcessingEnabled = true;
+pipe.imageProcessing.toneMappingEnabled = true;
+pipe.imageProcessing.toneMappingType = BABYLON.ImageProcessingConfiguration.TONEMAPPING_KHR_PBR_NEUTRAL ?? BABYLON.ImageProcessingConfiguration.TONEMAPPING_ACES;  // 색상(hue)을 보존하는 톤매핑
+pipe.imageProcessing.exposure = 1.0;
+pipe.imageProcessing.contrast = 1.05;
+
+// ───────────────────────── 조절 ─────────────────────────
+const S = {
+  mode: +(Q.get("mode") ?? 0), tpk: 7200, rout: 16, turb: 0.55, spd: 8, limb: 1, expo: 1, bloom: 0.35,
+  fov: 40, sky: 1, qual: Q.get("q") || "auto", paused: Q.has("pause"), time: +(Q.get("t") ?? 0),
+  kerr: Q.get("bh") === "kerr", spin: Q.has("spin") ? +Q.get("spin") : 0.9
+};
+function bindRange(id, fmt, set){
+  const el = $(id), out = $(id + "v");
+  const upd = () => { set(+el.value); if (out) out.textContent = fmt(+el.value); };
+  el.addEventListener("input", upd); upd();
+}
+bindRange("tpk",  v => Math.round(10 ** v).toLocaleString() + " K", v => { S.tpk = 10 ** v; if ($("bhinfo").innerHTML) setModel(); });
+bindRange("rout", v => v.toFixed(1) + " rₛ", v => S.rout = v);
+bindRange("turb", v => v.toFixed(2), v => S.turb = v);
+bindRange("spd",  v => v.toFixed(1) + "×", v => S.spd = v);
+bindRange("expo", v => (v >= 0 ? "+" : "") + v.toFixed(2) + " EV", v => S.expo = 2 ** v);
+bindRange("bloom",v => v.toFixed(2), v => { S.bloom = v; pipe.bloomEnabled = v > 0; pipe.bloomWeight = v; });
+bindRange("fov",  v => v + "°", v => { S.fov = v; cam.fov = v * DEG; });
+$("mode").value = String(S.mode);
+const MODE2 = $("mode").options[2];
+function setModel(){
+  PROF = buildProfile(S.kerr ? S.spin : 0);
+  profTex.update(PROF.tab);
+  if (S.kerr && !matK) matK = makeMat(true);
+  mat = S.kerr ? matK : matS; quad.material = mat;
+  $("spinrow").style.display = S.kerr ? "grid" : "none";
+  MODE2.textContent = S.kerr ? "중력 적색편이 + 시공간 끌림만 (ZAMO 기준)" : "중력 적색편이만";
+  const rs = v => v.toFixed(3) + " rₛ";
+  $("bhinfo").innerHTML = (S.kerr
+    ? `${S.spin >= 0 ? "순행" : "역행"} 원반 · 지평선 r₊ = ${rs(PROF.rh)} · 에르고 영역(적도) r = 1 rₛ<br>`
+    : `지평선 r = 1 rₛ · 광자 구 r = 1.5 rₛ<br>`) +
+    `ISCO = ${rs(PROF.ri)} · 가장 뜨거운 곳 r = ${rs(PROF.rp)}, ${Math.round(S.tpk * PROF.tmax).toLocaleString()} K`;
+}
+$("model").value = S.kerr ? "kerr" : "schw";
+$("model").onchange = e => { S.kerr = e.target.value === "kerr"; setModel(); };
+$("spin").value = String(S.spin);
+bindRange("spin", v => (v >= 0 ? "+" : "") + v.toFixed(3), v => { S.spin = v; if (S.kerr) setModel(); });
+setModel();
+$("mode").onchange = e => { S.mode = +e.target.value; $("legend").style.display = S.mode === 5 ? "block" : "none"; };
+$("legend").style.display = S.mode === 5 ? "block" : "none";
+$("limb").onchange = e => S.limb = e.target.checked ? 1 : 0;
+$("sky").onchange = e => S.sky = e.target.checked ? 1 : 0;
+$("qual").value = S.qual; $("qual").onchange = e => { S.qual = e.target.value; kAuto = 1; applyScale(); };
+$("pause").onclick = () => { S.paused = !S.paused; $("pause").textContent = S.paused ? "▶ 다시 돌리기" : "⏸ 멈춤"; };
+if (S.paused) $("pause").textContent = "▶ 다시 돌리기";
+$("ttl").onclick = () => $("panel").classList.toggle("closed");
+document.querySelectorAll("[data-view]").forEach(bt => bt.onclick = () => {
+  const inc = +bt.dataset.view * DEG;
+  BABYLON.Animation.CreateAndStartAnimation("vb", cam, "beta", 60, 50, cam.beta, inc, 0, new BABYLON.CubicEase());
+});
+
+// ───────────────────────── 해상도 (4K) ─────────────────────────
+let kAuto = 1, forcePR = Q.has("pr") ? +Q.get("pr") : 0;
+function targetPR(){
+  if (forcePR) return forcePR;
+  const base = Math.min(4, Math.max(devicePixelRatio || 1, 3840 / innerWidth));
+  if (S.qual === "half") return base * 0.5;
+  if (S.qual === "4k") return base;
+  return base * kAuto;
+}
+function applyScale(){ engine.setHardwareScalingLevel(1 / targetPR()); }
+applyScale();
+addEventListener("resize", () => { applyScale(); engine.resize(); });
+
+// ───────────────────────── 매 프레임 ─────────────────────────
+let quality = { step: 1.0, maxSteps: 1400 };
+const tmpF = new BABYLON.Vector3(), tmpR = new BABYLON.Vector3(), tmpU = new BABYLON.Vector3();
+function basis(){
+  const pos = cam.position;
+  cam.target.subtractToRef(pos, tmpF); tmpF.normalize();
+  BABYLON.Vector3.CrossToRef(BABYLON.Axis.Y, tmpF, tmpR);
+  if (tmpR.lengthSquared() < 1e-10) tmpR.set(1, 0, 0);
+  tmpR.normalize();
+  BABYLON.Vector3.CrossToRef(tmpF, tmpR, tmpU); tmpU.normalize();
+  return { pos, f: tmpF, r: tmpR, u: tmpU };
+}
+let jit = [0, 0];
+scene.onBeforeRenderObservable.add(() => {
+  const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
+  if (!S.paused) S.time += dt * S.spd;
+  const B = basis();
+  const W = engine.getRenderWidth(), H = engine.getRenderHeight();
+  mat.setVector2("uRes", new BABYLON.Vector2(W, H));
+  mat.setVector2("uJit", new BABYLON.Vector2(jit[0], jit[1]));
+  mat.setVector3("uCam", B.pos); mat.setVector3("uRight", B.r); mat.setVector3("uUp", B.u); mat.setVector3("uFwd", B.f);
+  mat.setFloat("uTanH", Math.tan(cam.fov / 2));
+  mat.setFloat("uTime", S.time);
+  mat.setFloat("uRout", S.rout);
+  mat.setFloat("uTpk", S.tpk);
+  mat.setFloat("uExpo", S.expo / lumAtCached(S.tpk) * 0.9);
+  mat.setFloat("uMode", S.mode);
+  mat.setFloat("uStep", quality.step);
+  mat.setFloat("uMaxSteps", quality.maxSteps);
+  mat.setFloat("uEsc", Math.max(cam.radius, S.rout) * 1.6 + 12);
+  mat.setFloat("uTurb", S.turb);
+  mat.setFloat("uLimb", S.limb);
+  mat.setFloat("uSky", S.sky);
+  mat.setFloat("uA", PROF.a);
+  mat.setFloat("uRisco", PROF.ri);
+  mat.setFloat("uRH", PROF.rh);
+});
+const lumCache = new Map();
+function lumAtCached(T){ const k = Math.round(T); if (!lumCache.has(k)) lumCache.set(k, lumAt(k)); return lumCache.get(k); }
+
+// 자동 해상도: 1초마다 fps 를 보고 조절
+let frames = 0, lastT = performance.now(), fps = 0;
+function tick(){
+  scene.render();
+  frames++;
+  const now = performance.now();
+  if (now - lastT > 1000){
+    fps = frames * 1000 / (now - lastT); frames = 0; lastT = now;
+    if (S.qual === "auto" && !forcePR){
+      const old = kAuto;
+      if (fps < 24) kAuto = Math.max(0.3, kAuto * 0.85);
+      else if (fps > 50) kAuto = Math.min(1, kAuto * 1.12);
+      if (Math.abs(old - kAuto) > 1e-3) applyScale();
+    }
+    $("hud").textContent = `${S.kerr ? "커 a/M=" + S.spin.toFixed(3) : "슈바르츠실트"} · ${engine.getRenderWidth()}×${engine.getRenderHeight()} · ${fps.toFixed(0)} fps · 기울기 ${(cam.beta / DEG).toFixed(0)}° · 거리 ${cam.radius.toFixed(1)} rₛ`;
+  }
+}
+engine.runRenderLoop(tick);
+scene.executeWhenReady(() => {
+  $("loading").style.display = "none";
+  console.log("ready", S.kerr ? "kerr a=" + S.spin : "schw", "ISCO", PROF.ri.toFixed(4), "RPEAK", PROF.rp.toFixed(4));
+  if (Q.has("captest")) setTimeout(async () => {
+    const t0 = performance.now(); const orig = canvas.toBlob.bind(canvas);
+    canvas.toBlob = (cb, type) => orig(b => { console.log("CAPTURE", canvas.width, canvas.height, b.size, (performance.now() - t0).toFixed(0) + " ms"); cb(b); }, type);
+    $("cap").click();
+  }, 300);
+  if (Q.has("ktest")) setTimeout(() => { for (const as of [0, 0.5, 0.998, -0.9]) kerrCaptureTest(as);
+    for (const as of [0, 0.9, 0.998, -0.9]){ const P = buildProfile(as); console.log(`PROFILE a/M=${as} ISCO=${(P.ri/MASS).toFixed(4)}M rh=${(P.rh/MASS).toFixed(4)}M Tpeak at ${(P.rp/MASS).toFixed(3)}M`); }
+    let md = 0; const P0 = buildProfile(0); for (let r = 3.05; r < 40; r += 0.37){ md = Math.max(md, Math.abs(tRelJS(P0, r) - Math.pow(ntFluxSchw(r) / 0.0009167157507, 0.25))); }
+    console.log("PROFILE a=0 vs analytic max|ΔT/Tmax| =", md.toExponential(2));
+  }, 200);
+  if (Q.has("test")) setTimeout(() => {
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    for (const [fx, fy] of [[0.70, 0.52], [0.30, 0.52], [0.5, 0.62], [0.5, 0.30], [0.5, 0.47]]){
+      const R = traceJS(fx * W, fy * H);
+      if (S.kerr && Q.has("cmp")){ S.kerr = false; const R0 = traceJS(fx * W, fy * H); S.kerr = true;
+        console.log("CMP", fx, fy, R0.kind, R.kind, R0.g?.toFixed(5), R.g?.toFixed(5), R0.r?.toFixed(4), R.r?.toFixed(4)); }
+      console.log("PROBE", fx, fy, JSON.stringify(R, (k, v) => typeof v === "number" ? +v.toFixed(4) : v));
+    }
+  }, 300);
+});
+
+// ───────────────────────── 4K PNG 저장 ─────────────────────────
+$("cap").onclick = async () => {
+  const btn = $("cap"); btn.disabled = true; btn.textContent = "그리는 중…";
+  await new Promise(r => setTimeout(r, 30));
+  engine.stopRenderLoop();
+  const keep = { ...quality };
+  quality = { step: 0.5, maxSteps: 2400 };
+  engine.setSize(3840, 2160);
+  for (let i = 0; i < 3; i++) scene.render();
+  const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `accretion-disk-4k-${new Date().toISOString().slice(0,19).replace(/[:T]/g,"")}.png`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  quality = keep;
+  applyScale(); engine.resize();
+  engine.runRenderLoop(tick);
+  btn.disabled = false; btn.textContent = "🖼 4K PNG 저장 (3840×2160)";
+};
+
+// ───────────────────────── 마우스 아래 점 계산 (셰이더와 같은 적분을 배정밀도로) ─────────────────────────
+const V = {
+  add: (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]], sub: (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]],
+  mul: (a, k) => [a[0]*k, a[1]*k, a[2]*k], dot: (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2],
+  cross: (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]],
+  len: a => Math.hypot(a[0], a[1], a[2])
+};
+function pixelDir(mx, my){
+  const W = canvas.clientWidth, H = canvas.clientHeight, B = basis();
+  const X = ((mx / W) * 2 - 1) * W / H, Y = 1 - (my / H) * 2, th = Math.tan(cam.fov / 2);
+  return { B, px: X * th, py: Y * th };
+}
+// 슈바르츠실트 (셰이더 #else 경로와 같다)
+function traceSchw(B, px, py, step){
+  let n = [B.f.x + px * B.r.x + py * B.u.x, B.f.y + px * B.r.y + py * B.u.y, B.f.z + px * B.r.z + py * B.u.z];
+  n = V.mul(n, 1 / V.len(n));
+  const P = [B.pos.x, B.pos.y, B.pos.z], rc = V.len(P), er = V.mul(P, 1 / rc), fc = 1 - 1 / rc;
+  const nr = V.dot(n, er), nt = V.sub(n, V.mul(er, nr));
+  let x = P.slice(), v = V.add(nt, V.mul(er, nr * Math.sqrt(fc)));
+  const hv = V.cross(x, v), h2 = V.dot(hv, hv);
+  const b = rc * V.len(nt) / Math.sqrt(fc);
+  const lam = h2 > 1e-14 ? -b * hv[1] / Math.sqrt(h2) : 0;
+  const acc = p => V.mul(p, -1.5 * h2 / V.len(p) ** 5);
+  const esc = Math.max(cam.radius, S.rout) * 1.6 + 12;
+  let crossings = 0;
+  for (let i = 0; i < 6000; i++){
+    const r = V.len(x);
+    if (r < 1.0005) return { kind: "hole", b, lam };
+    if (r > esc && V.dot(x, v) > 0) return { kind: "sky", b, lam, crossings };
+    const dt = step * Math.min(Math.max(0.055 * r, 0.004), 4);
+    const x0 = x.slice(), k1v = acc(x);
+    const x2 = V.add(x, V.mul(v, 0.5*dt)), v2 = V.add(v, V.mul(k1v, 0.5*dt)), k2v = acc(x2);
+    const x3 = V.add(x, V.mul(v2, 0.5*dt)), v3 = V.add(v, V.mul(k2v, 0.5*dt)), k3v = acc(x3);
+    const x4 = V.add(x, V.mul(v3, dt)), v4 = V.add(v, V.mul(k3v, dt)), k4v = acc(x4);
+    x = V.add(x, V.mul(V.add(V.add(v, V.mul(v2, 2)), V.add(V.mul(v3, 2), v4)), dt / 6));
+    v = V.add(v, V.mul(V.add(V.add(k1v, V.mul(k2v, 2)), V.add(V.mul(k3v, 2), k4v)), dt / 6));
+    if (x0[1] * x[1] < 0){
+      const s = x0[1] / (x0[1] - x[1]), xc = V.add(x0, V.mul(V.sub(x, x0), s)), rr = V.len(xc);
+      if (rr > PROF.ri && rr < S.rout * 1.12)
+        return { kind: "disk", r: rr, order: crossings, b, lam, ...diskPhys(PROF, rr, lam, Math.sqrt(Math.max(b*b - lam*lam, 0)) / rr, Math.sqrt(fc)) };
+      crossings++;
+    }
+  }
+  return { kind: "orbit", b, lam };
+}
+// 커 (Kerr–Schild 해밀턴 방정식, 셰이더 KERR 경로와 같다)
+const toKS = v => [v[0], -v[2], v[1]], fromKS = v => [v[0], v[2], -v[1]];
+function ksR(X, a2){ const w = V.dot(X, X) - a2; return Math.sqrt(0.5 * (w + Math.sqrt(w * w + 4 * a2 * X[2] * X[2]))); }
+function ksF(X, aT){                       // f, l (아래 첨자 공간 성분)
+  const a2 = aT * aT, r = ksR(X, a2), A = r * r + a2;
+  return { r, f: 2 * MASS * r ** 3 / (r ** 4 + a2 * X[2] ** 2), l: [(r * X[0] + aT * X[1]) / A, (r * X[1] - aT * X[0]) / A, X[2] / r] };
+}
+function ksRHS(X, K, aT, kt){
+  const a2 = aT * aT, r = ksR(X, a2), r2 = r * r, A = r2 + a2, Qd = r2 * r2 + a2 * X[2] * X[2];
+  const f = 2 * MASS * r2 * r / Qd;
+  const l = [(r * X[0] + aT * X[1]) / A, (r * X[1] - aT * X[0]) / A, X[2] / r];
+  const P = -kt + V.dot(l, K);
+  const dX = V.sub(K, V.mul(l, f * P));
+  const ri = V.mul(V.add(V.mul(X, r2), [0, 0, a2 * X[2]]), r / Qd);
+  const df = V.mul(V.sub(V.mul(ri, 3 * a2 * X[2] * X[2] - r2 * r2), [0, 0, 2 * a2 * X[2] * r]), 2 * MASS * r2 / (Qd * Qd));
+  const dlx = V.sub(V.mul(V.add(V.mul(ri, X[0]), [r, aT, 0]), 1 / A), V.mul(ri, l[0] * 2 * r / A));
+  const dly = V.sub(V.mul(V.add(V.mul(ri, X[1]), [-aT, r, 0]), 1 / A), V.mul(ri, l[1] * 2 * r / A));
+  const dlz = V.sub([0, 0, 1 / r], V.mul(ri, X[2] / r2));
+  const dP = V.add(V.add(V.mul(dlx, K[0]), V.mul(dly, K[1])), V.mul(dlz, K[2]));
+  return [dX, V.add(V.mul(df, 0.5 * P * P), V.mul(dP, f * P))];
+}
+function ksH(X, K, aT, kt){                // ½ g^{μν} k_μ k_ν (0 이어야 한다)
+  const { f, l } = ksF(X, aT), P = -kt + V.dot(l, K);
+  return 0.5 * (-kt * kt + V.dot(K, K) - f * P * P);
+}
+// 공통 적분기: X, K, kt 에서 시작해 원반/지평선/하늘까지
+function integrateKS(X, K, kt, aT, rh, step, opts = {}){
+  const a2 = aT * aT, E = -kt, esc = opts.esc ?? (Math.max(cam.radius, S.rout) * 1.6 + 12);
+  const H0 = ksH(X, K, aT, kt);
+  let crossings = 0, maxH = Math.abs(H0);
+  for (let i = 0; i < (opts.maxSteps ?? 12000); i++){
+    const r = ksR(X, a2);
+    if (r < rh * 0.995) return { kind: "hole", crossings, maxH };
+    const [d1x, d1k] = ksRHS(X, K, aT, kt);
+    if (r > esc && V.dot(X, d1x) > 0) return { kind: "sky", crossings, dir: V.mul(d1x, 1 / V.len(d1x)), maxH };
+    const dt = step * Math.min(Math.max(0.05 * r, 0.002), 4) * (0.3 + 0.7 * Math.min(Math.max((r - rh) / (2 * rh), 0), 1));
+    const X0 = X, K0 = K;
+    const [d2x, d2k] = ksRHS(V.add(X, V.mul(d1x, 0.5*dt)), V.add(K, V.mul(d1k, 0.5*dt)), aT, kt);
+    const [d3x, d3k] = ksRHS(V.add(X, V.mul(d2x, 0.5*dt)), V.add(K, V.mul(d2k, 0.5*dt)), aT, kt);
+    const [d4x, d4k] = ksRHS(V.add(X, V.mul(d3x, dt)), V.add(K, V.mul(d3k, dt)), aT, kt);
+    X = V.add(X, V.mul(V.add(V.add(d1x, V.mul(d2x, 2)), V.add(V.mul(d3x, 2), d4x)), dt / 6));
+    K = V.add(K, V.mul(V.add(V.add(d1k, V.mul(d2k, 2)), V.add(V.mul(d3k, 2), d4k)), dt / 6));
+    if (opts.checkH && i % 20 === 0) maxH = Math.max(maxH, Math.abs(ksH(X, K, aT, kt)));
+    if (!opts.noDisk && X0[2] * X[2] < 0){
+      const s = X0[2] / (X0[2] - X[2]), xc = V.add(X0, V.mul(V.sub(X, X0), s));
+      const rr = Math.sqrt(Math.max(xc[0] ** 2 + xc[1] ** 2 - a2, 0));
+      if (rr > PROF.ri && rr < S.rout * 1.12)
+        return { kind: "disk", r: rr, order: crossings, muRaw: Math.abs(K0[2] + (K[2] - K0[2]) * s) / E, maxH };
+      crossings++;
+    }
+  }
+  return { kind: "orbit", crossings, maxH };
+}
+// 메트릭 내적 (4-벡터 [t, x, y, z])
+function gdot4(A, B, f, l){ const la = A[0] + V.dot(l, A.slice(1)), lb = B[0] + V.dot(l, B.slice(1)); return -A[0]*B[0] + V.dot(A.slice(1), B.slice(1)) + f * la * lb; }
+function traceKerr(B, px, py, step){
+  const aT = -PROF.a;
+  const X = toKS([B.pos.x, B.pos.y, B.pos.z]);
+  const { f, l } = ksF(X, aT), cf = Math.sqrt(1 - f);
+  const u = [1 / cf, 0, 0, 0];
+  const ax = (v4, k) => v4.map(c => c * k), add4 = (a, b) => a.map((c, i) => c + b[i]);
+  const orth = (d, list) => { let e = add4(d, ax(u, gdot4(d, u, f, l))); for (const q of list) e = add4(e, ax(q, -gdot4(e, q, f, l))); return ax(e, 1 / Math.sqrt(gdot4(e, e, f, l))); };
+  const ef = orth([0, ...toKS([B.f.x, B.f.y, B.f.z])], []);
+  const eu = orth([0, ...toKS([B.u.x, B.u.y, B.u.z])], [ef]);
+  const er = orth([0, ...toKS([B.r.x, B.r.y, B.r.z])], [ef, eu]);
+  const nl = V.mul([px, py, 1], 1 / Math.hypot(px, py, 1));
+  const ku = add4(add4(add4(u, ax(ef, nl[2])), ax(er, nl[0])), ax(eu, nl[1]));
+  const lk = ku[0] + V.dot(l, ku.slice(1));
+  const kt = -ku[0] + f * lk, K = V.add(ku.slice(1), V.mul(l, f * lk)), E = -kt;
+  const lam = -(X[0] * K[1] - X[1] * K[0]) / E;
+  const R = integrateKS(X, K, kt, aT, PROF.rh, step);
+  if (R.kind === "disk") return { ...R, lam, ...diskPhys(PROF, R.r, lam, R.muRaw, cf) };
+  return { ...R, lam };
+}
+function traceJS(mx, my, step = 0.5){
+  const { B, px, py } = pixelDir(mx, my);
+  return S.kerr ? traceKerr(B, px, py, step) : traceSchw(B, px, py, step);
+}
+// 검사: 적도면에서 멀리서 온 빛이 붙잡히는 임계 충격 매개변수 (이론 b = −a ± 6M cos[⅓ arccos(∓a/M)])
+function kerrCaptureTest(as){
+  const a = as * MASS, rh = MASS + Math.sqrt(MASS * MASS - a * a), D = 600;
+  const shoot = bimp => {                    // 시간 순방향 광자, +X 방향, Y = -bimp → L_z = +bimp
+    const X = [-D, -bimp, 0], K = [1, 0, 0];
+    const { f, l } = ksF(X, a), s = V.dot(l, K);
+    const qa = -(1 + f), qb = 2 * f * s, qc = V.dot(K, K) - f * s * s;
+    const kt = (-qb + Math.sqrt(qb * qb - 4 * qa * qc)) / (2 * qa);   // k_t < 0 (미래 방향)
+    return { ...integrateKS(X, K, kt, a, rh, 0.25, { esc: D * 1.2, noDisk: true, checkH: true, maxSteps: 40000 }), E: -kt };
+  };
+  const thresh = sign => {
+    let lo = 0.2, hi = 6;
+    let E = 1;
+    for (let k = 0; k < 40; k++){ const m = 0.5 * (lo + hi), R = shoot(sign * m); E = R.E; (R.kind === "hole" ? (lo = m) : (hi = m)); }
+    return 0.5 * (lo + hi) / E;                // b = L/E
+  };
+  const th = Math.acos(-as) / 3, th2 = Math.acos(as) / 3;
+  const bPro = MASS * (-as + 6 * Math.cos(th)), bRet = MASS * (as + 6 * Math.cos(th2));
+  const p = thresh(+1), r = thresh(-1), hr = shoot(-0.5 * (bRet + 6));
+  console.log(`TESTKERR a/M=${as} prograde b_c=${p.toFixed(5)} theory=${bPro.toFixed(5)} | retrograde b_c=${r.toFixed(5)} theory=${bRet.toFixed(5)} | max|H|=${hr.maxH.toExponential(2)}`);
+}
+
+const probe = $("probe");
+let probeReq = null;
+canvas.addEventListener("pointermove", e => {
+  if (e.buttons) { probe.style.display = "none"; return; }
+  probeReq = [e.clientX, e.clientY];
+});
+canvas.addEventListener("pointerleave", () => { probe.style.display = "none"; probeReq = null; });
+const ord = ["1차 상(직접 보이는 원반)", "2차 상(블랙홀 뒤를 돌아온 빛)", "3차 상(광자 고리)", "4차 상 이상"];
+setInterval(() => {
+  if (!probeReq) return;
+  const [mx, my] = probeReq; probeReq = null;
+  const R = traceJS(mx, my);
+  let h;
+  if (R.kind === "disk"){
+    const Tobs = R.g * R.T;
+    h = `<b>원반</b> · ${ord[Math.min(R.order, 3)]}<br>
+      <span class="k">반지름</span> r = ${R.r.toFixed(3)} rₛ<br>
+      <span class="k">기체 속력${S.kerr ? " (ZAMO 기준)" : ""}</span> v = ${R.beta.toFixed(3)} c<br>
+      <span class="k">광자 λ = L/E</span> ${R.lam.toFixed(3)} rₛ<br>
+      <span class="k">운동 도플러 δ</span> ${R.D.toFixed(4)}<br>
+      <span class="k">${S.kerr ? "중력 + 끌림 몫" : "중력 몫"}</span> ${R.G.toFixed(4)}<br>
+      <span class="k">g = δ × ${S.kerr ? "(중력+끌림)" : "중력"}</span> <b style="color:${R.g >= 1 ? "#8cc4ff" : "#ff9a6a"}">${R.g.toFixed(4)}</b><br>
+      <span class="k">방출 온도</span> ${Math.round(R.T).toLocaleString()} K<br>
+      <span class="k">관측 온도 gT</span> ${Math.round(Tobs).toLocaleString()} K<br>
+      <span class="k">밝기 비 (bolometric g⁴)</span> ${(R.g ** 4).toFixed(3)}<br>
+      <span class="k">방출각 cos θ</span> ${R.mu.toFixed(3)}<br>
+      <span class="note">온도는 난류 무늬를 뺀 Novikov–Thorne 값</span><br>
+      <span class="note">${S.kerr ? "커 a/M = " + S.spin.toFixed(3) + ", ISCO " + PROF.ri.toFixed(3) + " rₛ" : "슈바르츠실트, ISCO 3 rₛ"}</span>`;
+  } else if (R.kind === "hole"){
+    h = `<b>사건의 지평선</b>으로 떨어지는 빛<br><span class="k">λ = L/E</span> = ${R.lam.toFixed(3)} rₛ`;
+  } else if (R.kind === "sky"){
+    h = `<b>배경 하늘</b> (중력 렌즈로 휜 별빛)<br><span class="k">λ = L/E</span> = ${R.lam.toFixed(3)} rₛ`;
+  } else {
+    h = `광자 구 근처를 여러 번 도는 빛<br><span class="k">λ = L/E</span> = ${R.lam.toFixed(3)} rₛ`;
+  }
+  probe.innerHTML = h;
+  probe.style.display = "block";
+  const pw = probe.offsetWidth, ph = probe.offsetHeight;
+  probe.style.left = Math.min(mx + 16, innerWidth - pw - 8) + "px";
+  probe.style.top = Math.min(my + 16, innerHeight - ph - 8) + "px";
+}, 60);
+
+// 검사용: 먼 곳에서 지나가는 빛의 휨각이 2 r_s / b (약한 장) 에 맞는지
+if (Q.has("test")){
+  for (const bb of [20, 50, 200]){
+    let x = [-4000, bb, 0], v = [1, 0, 0];
+    const h2 = (x[0]*v[1] - x[1]*v[0]) ** 2;
+    const acc = p => { const r = Math.hypot(...p), k = -1.5 * h2 / r**5; return p.map(c => c * k); };
+    for (let i = 0; i < 200000; i++){
+      const r = Math.hypot(...x); if (x[0] > 4000) break;
+      const dt = 0.5 * Math.min(Math.max(0.055 * r, 0.004), 4);
+      const k1v = acc(x);
+      const x2 = x.map((c, j) => c + 0.5*dt*v[j]), v2 = v.map((c, j) => c + 0.5*dt*k1v[j]), k2v = acc(x2);
+      const x3 = x.map((c, j) => c + 0.5*dt*v2[j]), v3 = v.map((c, j) => c + 0.5*dt*k2v[j]), k3v = acc(x3);
+      const x4 = x.map((c, j) => c + dt*v3[j]), v4 = v.map((c, j) => c + dt*k3v[j]), k4v = acc(x4);
+      x = x.map((c, j) => c + dt/6 * (v[j] + 2*v2[j] + 2*v3[j] + v4[j]));
+      v = v.map((c, j) => c + dt/6 * (k1v[j] + 2*k2v[j] + 2*k3v[j] + k4v[j]));
+    }
+    const defl = -Math.atan2(v[1], v[0]);
+    console.log(`TEST b=${bb} deflection=${defl.toFixed(6)} weak-field 2/b=${(2/bb).toFixed(6)} ratio=${(defl/(2/bb)).toFixed(4)}`);
+  }
+}
+</script>
+</body>
+</html>
